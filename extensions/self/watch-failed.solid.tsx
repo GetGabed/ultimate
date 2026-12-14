@@ -9,7 +9,7 @@ import { renderEntry } from '@/sdk/solid'
 import { WatchFailedEntry } from './entries.shared.ts'
 
 const summary = (message: string) => {
-  const [, folder, code] = /^Cannot watch (.+?): (\w+)?/.exec(message) ?? []
+  const [, folder, code] = /^Cannot watch (.+?): ([A-Z][A-Z0-9]+\b)?/.exec(message) ?? []
   return [code, folder?.split('/').at(-1)].filter(Boolean).join(' · ')
 }
 

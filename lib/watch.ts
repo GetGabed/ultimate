@@ -14,6 +14,14 @@ export function watchFailure(directory: string, error: Error) {
   return `Cannot watch ${directory}: ${error.message}. Live reload of it is off until Ultimate restarts. ${fix}, then restart Ultimate.`
 }
 
+export function silentWatchFailure(directory: string) {
+  const fix =
+    process.platform === 'darwin'
+      ? "macOS's file-change service is stuck: restart it with `sudo killall fseventsd`"
+      : 'Check that this machine delivers file-change events (inotify) to this user'
+  return `Cannot watch ${directory}: a test write there raised no file-change event. Live reload is off until Ultimate restarts. ${fix}, then restart Ultimate.`
+}
+
 export function closeOnWatchError(
   watcher: FSWatcher,
   directory: string,

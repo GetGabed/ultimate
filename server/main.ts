@@ -17,7 +17,7 @@ import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { ChildMessage, SupervisorMessage } from './supervisor-protocol.ts'
 
 import { alive } from '../lib/lock.ts'
-import { inProcess } from '../lib/errors.shared.ts'
+import { inProcess, settled } from '../lib/errors.shared.ts'
 import { every } from '../lib/timers.shared.ts'
 import { realpath } from 'node:fs/promises'
 import { extensionModules } from './vite-extensions.ts'
@@ -26,7 +26,8 @@ import { admit, createAccess } from './request-security.ts'
 import { reportCore, settleReacquiredSwap } from './supervisor-protocol.ts'
 import { viteLogger } from './vite-logger.ts'
 import type { Notice } from '../shared/protocol.ts'
-import { watchFailure } from '../lib/watch.ts'
+import { silentWatchFailure, watchFailure } from '../lib/watch.ts'
+import { watchStaysSilent } from './watch-probe.ts'
 
 const send = (message: ChildMessage) => process.send?.(message)
 const teardown = (step: string) => reportCore({ type: 'teardown', step })
@@ -293,6 +294,17 @@ export async function prepareServer(options: Partial<ServerOptions> = {}) {
     harness.harness.resume()
     return { ...harness, api, system }
   }
+  const stopWatchProbe = new AbortController()
+  const watchProbe = watchStaysSilent(
+    watch,
+    resolvePath(host.home, `watch-probe-${process.pid}`),
+    stopWatchProbe.signal,
+  ).then((silent) => {
+    if (!silent || viteWatchFailed) return
+    viteWatchFailed = true
+    notice({ level: 'error', message: silentWatchFailure(host.home) })
+  })
+  inProcess('the watch probe reports through this process and close awaits it', watchProbe)
   return {
     http,
     vite,
@@ -328,6 +340,7 @@ export async function prepareServer(options: Partial<ServerOptions> = {}) {
         return served
       }),
     close() {
+      stopWatchProbe.abort()
       extensions.stopWatching()
       teardown('waiting for the previous lifecycle step')
       return serial(async () => {
@@ -344,6 +357,7 @@ export async function prepareServer(options: Partial<ServerOptions> = {}) {
         teardown('closing the web build')
         await web?.close()
         await system?.close()
+        await settled(watchProbe)
         await vite.close()
         teardown('flushing telemetry')
         await host.closeTelemetry()
